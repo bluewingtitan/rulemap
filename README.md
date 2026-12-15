@@ -166,6 +166,8 @@ Deleting a rule also deletes its history.
 
 ## Docker
 
+See [Self-hosting Rulemap](hosting.md) for Docker and Docker Compose instructions.
+
 Build locally and start with a persistent data volume.
 
 ```sh
