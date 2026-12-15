@@ -10,8 +10,18 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@xyflow/vue": "^2.1.0",
+    "imapflow": "^2.15.0",
+    "ipaddr.js": "^2.5.0",
     "nuxt": "^4.7.1",
+    "postal-mime": "^4.2.1",
+    "tailwindcss": "^4.3.5",
     "vue": "^3.5.46",
     "vue-router": "^5.5.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "daisyui": "^5.8.3"
   }
 }
