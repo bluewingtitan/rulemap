@@ -139,3 +139,27 @@ Provider failures and invalid results stop the current inbox pass before
 any actions on that message. The worker retries from that message on the
 next pass. Persistent failures delay later mail in the same inbox. Check the
 server logs and provider configuration, or pause the affected rule.
+
+## Rule run logs
+
+Open a saved rule in the editor and expand **Run logs**. The editor fetches
+25 entries at a time, newest first. Use **Older** and **Newer** to page
+through history or **Refresh** to return to the latest runs.
+
+Each evaluation attempt records the UTC timestamp, inbox name, message UID,
+branch decisions and action outcomes. Retries get separate entries. Rules
+skipped after Stop processing have no entry. Logs exclude subjects, bodies,
+credentials and raw provider errors. Only the rule owner can read them.
+
+AI decisions include the selected probability and minimum. An unsure
+result shows the leading option and its probability or the tied options.
+For Noul, a false result reports the probability of false.
+
+Failures include the affected operation and safe details when available,
+such as HTTP status, timeout or exception type. Mailbox failures before
+evaluation appear in the logs of active rules targeting that inbox.
+
+Admins can change **Settings → Rule logs**. The default keeps the newest
+1,000 entries per rule across all its inboxes. Lowering the instance limit
+immediately prunes older records. Zero clears history and disables logging.
+Deleting a rule also deletes its history.

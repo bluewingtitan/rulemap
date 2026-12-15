@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { VueFlow, Background, Controls, Handle, Position, type Connection, type Edge, type Node, type VueFlowInstance } from "@xyflow/vue";
+import { VueFlow, Background, Controls, Handle, Position, type ConnectEndEvent, type Connection, type Edge, type Node, type VueFlowInstance } from "@xyflow/vue";
 import "@xyflow/vue/style.css";
 import { actions, fields, outputs, ruleProblem, type Rule, type Step } from "#shared/rules";
+import { newStep, nodeWidth, type NodeKind } from "~/utils/ruleNodes";
 import type { Inbox } from "#shared/inbox";
 
 const props = defineProps<{ rule: Rule | null; inboxes: Inbox[]; busy: boolean }>();
@@ -11,7 +12,7 @@ const active = ref(props.rule?.active ?? false);
 const targets = ref(props.rule?.inboxIds.slice() ?? (props.inboxes.length === 1 ? [props.inboxes[0]!.id] : []));
 const initial = props.rule?.nodes ?? [{ id: "entry", position: { x: 0, y: 0 }, data: { kind: "entry" as const } }];
 const nodes = ref<Node<Step>[]>(initial.map(node => ({
-  id: node.id, position: { ...node.position }, type: "step", data: structuredClone(toRaw(node.data)), deletable: node.data.kind !== "entry",
+  id: node.id, position: { ...node.position }, type: "step", data: reactive(structuredClone(toRaw(node.data))), deletable: node.data.kind !== "entry",
 })));
 const edges = ref<Edge[]>((props.rule?.links ?? []).map(link => ({
   id: JSON.stringify([link.source, link.output]), source: link.source, sourceHandle: link.output, target: link.target,
@@ -40,7 +41,7 @@ function link(source: string, output: string, destination: string) {
 function updateCriteria(criteria: Record<string, string>) {
   const node = current.value;
   if (node?.data.kind !== "choice") return;
-  const data = { ...node.data, criteria };
+  const data = reactive({ ...node.data, criteria });
   nodes.value = nodes.value.map(item => item.id === node.id ? { ...item, data } : item);
 }
 function renameOutput(from: string, to: string) {
@@ -51,16 +52,39 @@ function renameOutput(from: string, to: string) {
 function connect(connection: Connection) {
   link(connection.source, connection.sourceHandle ?? "next", connection.target);
 }
-async function add(data: Step) {
+const drop = ref<{ source: string; output: string; screen: { x: number; y: number }; position: { x: number; y: number } }>();
+
+function endConnection({ event, connectionState }: ConnectEndEvent) {
+  const { fromHandle, toHandle, isValid } = connectionState;
+  if (!flow || isValid || toHandle || fromHandle?.type !== "source" || !fromHandle.id) return;
+  const point = "changedTouches" in event ? event.changedTouches[0] : event;
+  if (!point || event.type === "touchcancel") return;
+  const screen = { x: point.clientX, y: point.clientY };
+  const element = document.elementFromPoint(screen.x, screen.y);
+  if (!element?.matches(".vue-flow__pane")) return;
+  drop.value = { source: fromHandle.nodeId, output: fromHandle.id, screen, position: flow.screenToFlowPosition(screen) };
+}
+
+function insert(data: Step, position: { x: number; y: number }, source?: string, output?: string) {
+  const id = "step-" + Date.now();
+  nodes.value = [...nodes.value, { id, position, type: "step", data: reactive(data) }];
+  if (source && output) link(source, output, id);
+  selected.value = id;
+}
+function choose(kind: NodeKind) {
+  if (!drop.value) return;
+  const { source, output, position } = drop.value;
+  drop.value = undefined;
+  const data = newStep(kind);
+  insert(data, { x: position.x - nodeWidth(data) / 2, y: position.y }, source, output);
+}
+async function add(kind: NodeKind) {
   const parent = current.value;
   const output = parent && outputs(parent.data).find(key => !target(parent.id, key));
-  const id = "step-" + Date.now();
   const x = (parent?.position.x ?? 0) + (output === "true" ? -150 : output === "false" ? 150 : 0);
   let y = (parent?.position.y ?? 0) + 175;
   while (nodes.value.some(n => Math.abs(n.position.x - x) < 245 && Math.abs(n.position.y - y) < 135)) y += 175;
-  nodes.value = [...nodes.value, { id, position: { x, y }, type: "step", data }];
-  if (parent && output) link(parent.id, output, id);
-  selected.value = id;
+  insert(newStep(kind), { x, y }, parent?.id, output);
   await nextTick();
   await flow?.fitView({ maxZoom: 1, padding: 0.2 });
 }
@@ -81,6 +105,7 @@ function save() {
 </script>
 
 <template>
+  <NodePicker v-if="drop" v-bind="drop.screen" @choose="choose" @cancel="drop = undefined" />
   <div class="flex flex-wrap items-center gap-3">
     <h1 class="text-2xl font-semibold">{{ rule ? "Edit rule" : "New rule" }}</h1>
     <input v-model="name" class="input mr-auto" placeholder="Rule name" aria-label="Rule name" maxlength="255">
@@ -98,18 +123,18 @@ function save() {
   <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <section class="min-w-0 rounded-box bg-base-100 overflow-hidden">
       <div class="flex flex-wrap gap-2 p-3 border-b border-base-300">
-        <button class="btn btn-sm btn-outline" @click="add({ kind: 'filter', field: 'subject', negate: false, operator: 'contain', text: '' })">+ Filter</button>
-        <button class="btn btn-sm btn-outline" @click="add({ kind: 'action', action: 'star' })">+ Action</button>
-        <button class="btn btn-sm btn-outline" @click="add({ kind: 'noul', statement: '', attribute: '', minimum: 0.8 })">+ Noul</button>
-        <button class="btn btn-sm btn-outline" @click="add({ kind: 'choice', question: '', criteria: { option_1: '', option_2: '' }, minimum: 0.8 })">+ Choice</button>
+        <button class="btn btn-sm btn-outline" @click="add('filter')">+ Filter</button>
+        <button class="btn btn-sm btn-outline" @click="add('star')">+ Action</button>
+        <button class="btn btn-sm btn-outline" @click="add('noul')">+ Noul</button>
+        <button class="btn btn-sm btn-outline" @click="add('choice')">+ Choice</button>
       </div>
       <div class="h-[60vh] min-h-96">
         <VueFlow v-model:nodes="nodes" v-model:edges="edges" fit-view :fit-view-options="{ maxZoom: 1 }"
-          :delete-key-code="null" @init="flow = $event" @connect="connect" @node-click="selected = $event.node.id">
+          :delete-key-code="null" @init="flow = $event" @connect="connect" @connect-end="endConnection" @node-click="selected = $event.node.id">
           <Background />
           <Controls class="text-black" />
           <template #node-step="{ id, data }">
-            <div  :style="{ width: Math.max(224, outputs(data).length * 84) + 'px' }" class="rounded-xl border-2 bg-base-200 p-3 text-center shadow-md" :class="id === selected ? 'border-primary' : 'border-base-300'">
+            <div :style="{ width: nodeWidth(data) + 'px' }" class="rounded-xl border-2 bg-base-200 p-3 text-center shadow-md" :class="id === selected ? 'border-primary' : 'border-base-300'">
               <Handle v-if="data.kind !== 'entry'" type="target" :position="Position.Top" />
               <div class="text-xs uppercase tracking-wider text-primary">{{ data.kind }}</div>
               <p class="text-sm font-medium line-clamp-2 break-all my-1">{{ describe(data) }}</p>
@@ -176,6 +201,7 @@ function save() {
       <button v-if="step.kind !== 'entry'" class="btn btn-ghost text-error" @click="remove">Remove node</button>
     </aside>
   </div>
+  <RuleLogs v-if="rule?.id" :key="rule.id" :rule-id="rule.id" />
 </template>
 
 <style>

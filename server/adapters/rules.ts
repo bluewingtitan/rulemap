@@ -8,6 +8,16 @@ export function sqliteRules(db: DatabaseSync): Rules {
       id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       definition TEXT NOT NULL, active INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS log_settings (
+      id INTEGER PRIMARY KEY CHECK(id=1), keep INTEGER NOT NULL CHECK(keep>=0)
+    );
+    INSERT OR IGNORE INTO log_settings VALUES (1,1000);
+    CREATE TABLE IF NOT EXISTS rule_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      rule TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
+      message TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS rule_history ON rule_logs(rule,id DESC);
     CREATE TABLE IF NOT EXISTS rule_targets (
       rule TEXT REFERENCES rules(id) ON DELETE CASCADE,
       inbox TEXT REFERENCES inboxes(id) ON DELETE RESTRICT,
@@ -34,7 +44,38 @@ export function sqliteRules(db: DatabaseSync): Rules {
       WHERE active=1 AND owner=? AND inbox=? AND validity=? AND next<=? ORDER BY r.rowid`)
       .all(owner, inbox, validity, uid).map(row => JSON.parse(String(row.definition)) as Rule);
   }
+  const logLimit = () => Number(db.prepare("SELECT keep FROM log_settings WHERE id=1").get()!.keep);
+  const append = db.prepare(`INSERT INTO rule_logs(rule,message)
+    SELECT id,? FROM rules WHERE id=? AND owner=?`);
+  const prune = db.prepare(`DELETE FROM rule_logs WHERE rule=? AND id<=(
+    SELECT id FROM rule_logs WHERE rule=? ORDER BY id DESC LIMIT 1 OFFSET ?
+  )`);
   return {
+    logLimit,
+    setLogLimit(limit) {
+      transaction(() => {
+        db.prepare("UPDATE log_settings SET keep=? WHERE id=1").run(limit);
+        for (const { id } of db.prepare("SELECT id FROM rules").all()) prune.run(String(id), String(id), limit);
+      });
+    },
+    record(owner, entries) {
+      transaction(() => {
+        const keep = logLimit();
+        if (!keep) return;
+        for (const { rule, text } of entries) {
+          if (append.run(text, rule, owner).changes) prune.run(rule, rule, keep);
+        }
+      });
+    },
+    history(owner, rule, before = Number.MAX_SAFE_INTEGER) {
+      if (!db.prepare("SELECT 1 FROM rules WHERE id=? AND owner=?").get(rule, owner)) return;
+      const rows = db.prepare(`SELECT id,message FROM rule_logs WHERE rule=? AND id<?
+        ORDER BY id DESC LIMIT 26`).all(rule, before);
+      return {
+        lines: rows.slice(0, 25).map(row => String(row.message)),
+        next: rows.length > 25 ? Number(rows[24]!.id) : null,
+      };
+    },
     list(owner) {
       return db.prepare(`SELECT definition, json_group_array(t.inbox) AS ids FROM rules r
         JOIN rule_targets t ON t.rule=r.id WHERE owner=? GROUP BY r.rowid ORDER BY r.rowid`)

@@ -12,6 +12,8 @@ export default defineEventHandler(async event => {
   const token = sessionId(event);
   try {
     switch (getRouterParam(event, "action")) {
+      case "log-limit":
+        return accounts.setLogLimit(token, input.limit);
       case "ai":
         return accounts.updateAi(token, input);
       case "setup":

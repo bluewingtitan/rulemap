@@ -1,3 +1,4 @@
+import type { LogRetention } from "./ports/rules";
 import type { Accounts, Passwords, AiConfiguration } from "./ports/accounts";
 
 export class AccountError extends Error {
@@ -27,7 +28,7 @@ function aiInput(value: unknown, required = false) {
   return { baseUrl: url.href.replace(/\/+$/, ""), model: model.trim(), apiKey };
 }
 
-export function accountService(repo: Accounts, passwords: Passwords, ai: AiConfiguration) {
+export function accountService(repo: Accounts, passwords: Passwords, ai: AiConfiguration, logs: LogRetention) {
   function admin(token: string) {
     const user = repo.session(token);
     if (!user) throw new AccountError(401, "Please sign in.");
@@ -37,6 +38,17 @@ export function accountService(repo: Accounts, passwords: Passwords, ai: AiConfi
   return {
     state(token: string) {
       return { setup: !repo.initialized(), user: repo.session(token) ?? null };
+    },
+    logLimit(token: string) {
+      admin(token);
+      return logs.logLimit();
+    },
+    setLogLimit(token: string, limit: unknown) {
+      admin(token);
+      if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 0)
+        throw new AccountError(400, "Enter a whole number of runs, zero or greater.");
+      logs.setLogLimit(limit);
+      return { limit };
     },
     aiSettings(token: string) {
       admin(token);

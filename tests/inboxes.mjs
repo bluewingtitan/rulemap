@@ -53,6 +53,10 @@ export async function checkInboxes(url, reader, owner) {
   await rules(reader, "POST", "", { ...draft, links: [] }, 400);
   const created = await rules(reader, "POST", "", draft);
   const rulePath = "/" + created.id;
+  assert.deepEqual(await rules(reader, "GET", rulePath + "/logs"), { lines: [], next: null });
+  await rules(owner, "GET", rulePath + "/logs", undefined, 404);
+  await rules("", "GET", rulePath + "/logs", undefined, 401);
+  await rules(reader, "GET", rulePath + "/logs?before=bad", undefined, 400);
   assert.deepEqual(await rules(owner, "GET", ""), []);
   await rules(owner, "PUT", rulePath, draft, 404);
   await rules(owner, "DELETE", rulePath, undefined, 404);

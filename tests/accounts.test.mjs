@@ -61,6 +61,13 @@ test("account lifecycle on a fresh instance", async t => {
   await post("users", { ...regular, role: "other" }, owner, 400);
   const reader = await post("login", regular);
   const second = await post("login", regular);
+  assert.equal((await state(owner)).logLimit, 1000);
+  assert.equal((await state(reader)).logLimit, undefined);
+  await post("log-limit", { limit: 1 }, reader, 403);
+  await post("log-limit", { limit: 1 }, "", 401);
+  for (const limit of [-1, 0.1, "5", null]) await post("log-limit", { limit }, owner, 400);
+  await post("log-limit", { limit: 50 }, owner);
+  assert.equal((await state(owner)).logLimit, 50);
   assert.equal((await state(reader)).ai, undefined);
   await post("ai", ai, reader, 403);
   assert.doesNotMatch(await page("/settings", reader), /AI provider|synthetic-key/);

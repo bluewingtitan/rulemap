@@ -95,3 +95,32 @@ test("installed SDK serializes reached nodes only and routes by probability", as
   assert.equal(calls.length, 3);
   await assert.rejects(plan([rule], mail, async () => { throw new Error("offline"); }), /AI evaluation failed/);
 });
+
+test("AI traces show the selected probability and explain unsure branches", async () => {
+  async function trace(yes, scores) {
+    const runs = [];
+    await plan([rule], mail, async step => step.kind === "noul"
+      ? { kind: "noul", probability: yes }
+      : { kind: "choice", probabilities: scores }, runs);
+    return runs[0].steps.join(" ");
+  }
+  assert.match(await trace(0.06), /Noul is_invoice → false \(94%, minimum 80%\)/);
+  assert.match(await trace(0.65), /unsure \(true at 65% below threshold, minimum 80%\)/);
+  assert.match(await trace(0.5), /tie at 50% between true, false/);
+  const successful = await trace(0.91, { sales: 0.875, support: 0.125 });
+  assert.match(successful, /true \(91%, minimum 80%\)/);
+  assert.match(successful, /Choice → sales \(87.5%, minimum 60%\)/);
+  assert.match(await trace(1, { sales: 0.45, support: 0.55 }), /unsure \(support at 55% below threshold/);
+  assert.match(await trace(1, { sales: 0.5, support: 0.5 }), /tie at 50% between sales, support/);
+});
+
+test("SDK failures surface the HTTP status without response bodies or credentials", async () => {
+  const client = new TypeSafeClient({
+    apiKey: "synthetic-key", baseURL: "https://example.invalid", retry: { maxRetries: 0 },
+    fetch: async () => Response.json({ error: "private content" }, { status: 429 }),
+  });
+  const runs = [];
+  await assert.rejects(plan([rule], mail, typeSafeJudge(() => client), runs), /AI evaluation failed/);
+  assert.match(runs[0].steps[0], /HTTP 429 \(rate limit exceeded\)/);
+  assert.doesNotMatch(JSON.stringify(runs), /private content|synthetic-key/);
+});

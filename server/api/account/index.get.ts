@@ -4,5 +4,6 @@ export default defineEventHandler(event => {
   const token = sessionId(event);
   const state = accounts.state(token);
   const ai = state.user?.role === "admin" ? accounts.aiSettings(token) : undefined;
-  return { ...state, ai, users: state.user?.role === "admin" ? accounts.list(token) : [] };
+  const logLimit = state.user?.role === "admin" ? accounts.logLimit(token) : undefined;
+  return { ...state, ai, logLimit, users: state.user?.role === "admin" ? accounts.list(token) : [] };
 });

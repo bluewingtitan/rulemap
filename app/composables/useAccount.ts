@@ -6,6 +6,7 @@ interface AccountState {
   user: User | null;
   users: User[];
   ai?: AiSettings;
+  logLimit?: number;
 }
 
 export function useAccount() {

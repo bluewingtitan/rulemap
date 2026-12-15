@@ -22,7 +22,7 @@ export default defineNitroPlugin((nitro) => {
   const { databasePath, inboxKey } = useRuntimeConfig();
   const storage = openSqlite(databasePath, inboxKey);
   const inboxes = inboxService(storage.inboxes, testImap);
-  const accounts = accountService(storage.accounts, passwords, storage.ai);
+  const accounts = accountService(storage.accounts, passwords, storage.ai, storage.rules);
   const poller = startPoller(storage.rules, storage.inboxes, typeSafeJudge(storage.ai.client));
   nitro.hooks.hook("close", async () => {
     await poller.stop();

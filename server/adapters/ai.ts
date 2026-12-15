@@ -1,3 +1,4 @@
+import { RunError } from "../application/runErrors.ts";
 import { TypeSafeClient } from "@typesafe-ai/sdk";
 import type { DatabaseSync } from "node:sqlite";
 import { aiDefaults, type AiInput, type AiSettings } from "../../shared/ai.ts";
@@ -26,7 +27,7 @@ export function sqliteAi(db: DatabaseSync, key: Buffer) {
     },
     client() {
       const row = db.prepare("SELECT baseUrl,model,secret FROM ai_settings WHERE id=1").get();
-      if (!row) throw new Error("AI is not configured.");
+      if (!row) throw new RunError("AI is not configured.");
       const baseURL = String(row.baseUrl);
       return new TypeSafeClient({
         baseURL, defaultModel: String(row.model),

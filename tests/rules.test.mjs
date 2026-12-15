@@ -79,7 +79,7 @@ test("per-target UID checkpoints survive restart, pause, multiple rules and UID 
     validity, next,
     async search(from) { return Array.from({ length: next - from }, (_,i) => next - 1 - i); },
     async read() { return mail; },
-    async apply(uid, steps) { actions.push([inbox, uid, steps.map(step => step.action)]); },
+    async apply(uid, steps, completed) { steps.forEach(completed); actions.push([inbox, uid, steps.map(step => step.action)]); },
     close() { closed++; },
   }, () => true);
   await check("a", 9);
@@ -101,7 +101,27 @@ test("per-target UID checkpoints survive restart, pause, multiple rules and UID 
   assert.deepEqual(actions, [["a",9,["star"]],["a",10,["star"]],["a",11,["star"]],
     ["a",12,["star","read"]],["b",50,["star"]]]);
   assert.equal(closed, 8);
+  assert.equal(repo.history(1, "one").lines.length, 5);
+  assert.equal(repo.history(1, "two").lines.length, 1);
+  assert.match(repo.history(1, "two").lines[0], /UID 12.*subject filter → true.*Mark as read .done./);
+  assert.equal(repo.history(2, "one"), undefined);
+  assert.equal(repo.logLimit(), 1000);
+  repo.record(1, Array.from({ length: 1002 }, (_, i) => ({ rule: "one", text: "row " + i })));
+  const first = repo.history(1, "one");
+  assert.equal(first.lines.length, 25);
+  assert.equal(first.lines[0], "row 1001");
+  repo.record(1, [{ rule: "one", text: "new" }]);
+  const older = repo.history(1, "one", first.next);
+  assert.equal(older.lines[0], "row 976");
+  assert.equal(db.prepare("SELECT count(*) n FROM rule_logs WHERE rule='one'").get().n, 1000);
+  repo.setLogLimit(2);
+  assert.deepEqual(repo.history(1, "one"), { lines: ["new", "row 1001"], next: null });
+  assert.equal(repo.history(1, "two").lines.length, 1);
   repo.remove(1, "two");
+  assert.equal(db.prepare("SELECT count(*) n FROM rule_logs WHERE rule='two'").get().n, 0);
+  repo.setLogLimit(0);
+  repo.record(1, [{ rule: "one", text: "disabled" }]);
+  assert.deepEqual(repo.history(1, "one").lines, []);
   repo.save(1, { ...rule, active: false }, false);
   assert.deepEqual(repo.targets(), []);
   repo.save(1, rule, false);
@@ -123,14 +143,16 @@ test("failed AI evaluation leaves the UID pending until a successful retry", asy
   draft.nodes[1].data = { kind: "noul", attribute: "is_news", statement: "Is this news?", minimum: 0.8 };
   let next = 1;
   let applied = 0;
+  const logs = [];
   const repo = {
+    record: (_, entries) => logs.push(...entries),
     start: () => next,
     eligible: () => [draft],
     claim: () => { next++; return true; },
   };
   const box = {
     validity: "1", next: 2, search: async () => [1], read: async () => mail,
-    apply: async () => { applied++; }, close() {},
+    apply: async (_, actions, completed) => { actions.forEach(completed); applied++; }, close() {},
   };
   const check = judge => poll(repo, { owner: 1, inbox: "a" }, box, () => true, judge);
   await assert.rejects(check(async () => { throw new Error("offline"); }), /AI evaluation failed/);
@@ -139,4 +161,57 @@ test("failed AI evaluation leaves the UID pending until a successful retry", asy
   await check(async () => ({kind:"noul",probability:1}));
   assert.equal(next, 2);
   assert.equal(applied, 1);
+  assert.match(logs[0].text, /noul evaluation failed.*Pending retry/);
+  assert.match(logs[1].text, /Noul is_news → true.*Star .done./);
+});
+
+test("logs distinguish successful, failed and unattempted actions, and omit skipped rules", async () => {
+  const logs = [];
+  const repo = {
+    start: () => 1,
+    eligible: () => ["one", "two", "three"].map(id => ({ ...structuredClone(rule), id })),
+    claim: () => true,
+    record: (_, entries) => logs.push(...entries),
+  };
+  const box = {
+    validity: "1", next: 2, search: async () => [1],
+    read: async () => ({ ...mail, inbox: ["Work"], subject: ["Private news"] }),
+    apply: async (_, actions, done) => { done(actions[0]); throw new Error("sensitive details"); },
+    close() {},
+  };
+  const check = () => poll(repo, { owner: 1, inbox: "a" }, box, () => true);
+  await assert.rejects(check(), /sensitive/);
+  assert.match(logs[0].text, /Work.*UID 1.*Star \(done\)/);
+  assert.match(logs[1].text, /Star \(failed\)/);
+  assert.match(logs[2].text, /Star \(not run\)/);
+  assert.doesNotMatch(JSON.stringify(logs), /Private|sensitive/);
+  box.read = async () => ({ ...mail, subject: ["Other"] });
+  await check();
+  assert.equal(logs.length, 4);
+  assert.match(logs[3].text, /filter → false.*Stopped processing/);
+});
+
+test("mailbox errors reach only affected active rules and unexpected errors are sanitized", async () => {
+  const logs = [];
+  const repo = {
+    start: () => 1,
+    list: () => [rule, { ...rule, active: false }, { ...rule, inboxIds: ["b"] }],
+    record: (_, entries) => logs.push(...entries),
+    eligible: () => [rule],
+    claim: () => { throw new TypeError("private contents"); },
+  };
+  const box = {
+    validity: "1", next: 2, search: async () => [1],
+    read: async () => { throw Object.assign(new Error("private contents"), { code: "ECONNRESET" }); },
+    close() {},
+  };
+  const check = () => poll(repo, { owner: 1, inbox: "a", inboxName: "Work" }, box, () => true);
+  await assert.rejects(check());
+  assert.equal(logs.length, 1);
+  assert.match(logs[0].text, /Work.*Reading UID 1 failed.*ECONNRESET/);
+  box.read = async () => mail;
+  await assert.rejects(check());
+  assert.equal(logs.length, 2);
+  assert.match(logs[1].text, /Saving progress failed.*Unexpected TypeError/);
+  assert.doesNotMatch(JSON.stringify(logs), /private contents/);
 });

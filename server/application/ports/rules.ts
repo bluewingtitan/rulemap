@@ -1,8 +1,8 @@
 import type { Rule, Action, AiStep } from "../../../shared/rules";
 import type { Mail } from "../rules";
 
-export type Target = { owner: number; inbox: string };
-export interface Rules {
+export type Target = { owner: number; inbox: string; inboxName?: string };
+export interface Rules extends RunLogs {
   list(owner: number): Rule[];
   save(owner: number, rule: Rule, create: boolean): boolean;
   remove(owner: number, id: string): boolean;
@@ -16,7 +16,7 @@ export interface Mailbox {
   next: number;
   search(from: number): Promise<number[]>;
   read(uid: number): Promise<Mail | undefined>;
-  apply(uid: number, actions: Action[]): Promise<void>;
+  apply(uid: number, actions: Action[], completed: (action: Action) => void): Promise<void>;
   close(): void;
 }
 
@@ -25,3 +25,12 @@ export type Judgment =
   | { kind: "choice"; probabilities: Readonly<Record<string, number>> };
 
 export type Judge = (step: AiStep, mail: Mail) => Promise<Judgment>;
+
+export interface LogRetention {
+  logLimit(): number;
+  setLogLimit(limit: number): void;
+}
+export interface RunLogs extends LogRetention {
+  record(owner: number, entries: { rule: string; text: string }[]): void;
+  history(owner: number, rule: string, before?: number): { lines: string[]; next: number | null } | undefined;
+}
