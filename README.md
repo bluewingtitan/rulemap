@@ -163,3 +163,28 @@ Admins can change **Settings → Rule logs**. The default keeps the newest
 1,000 entries per rule across all its inboxes. Lowering the instance limit
 immediately prunes older records. Zero clears history and disables logging.
 Deleting a rule also deletes its history.
+
+## Docker
+
+Build locally and start with a persistent data volume.
+
+```sh
+docker build -t rulemap:local .
+docker run --rm -p 127.0.0.1:3000:3000 -v rulemap-data:/data rulemap:local
+```
+
+Open `http://localhost:3000` to complete setup. The container runs as the
+Node user. Keep `/data` writable and persistent for SQLite and its generated
+encryption key. For production, supply `NUXT_INBOX_KEY` as described above.
+
+## Releases
+
+Push a stable version tag such as `v1.2.3` to trigger the release workflow.
+It runs the test suite, publishes one multi-platform image for Linux x86_64
+and ARM64, then creates a GitHub release with generated notes and the image
+digest. The workflow uses the repository's built-in `GITHUB_TOKEN`.
+
+For example, `v1.2.3` publishes `ghcr.io/bluewingtitan/rulemap` with tags
+`1`, `1.2`, `1.2.3` and `latest`. Every release updates the moving tags,
+including when publishing an older version. Pin the full version or digest
+for reproducible deployments.

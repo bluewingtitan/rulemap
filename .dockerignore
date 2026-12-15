@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!nuxt.config.ts
+!tsconfig.json
+!app/
+!public/
+!server/
+!shared/
+!tests/
+**/.env*
+**/*.sqlite*
+**/*.key
+**/node_modules
