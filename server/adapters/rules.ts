@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Rules } from "../application/ports/rules";
+import type { Rules, Target } from "../application/ports/rules";
 import type { Rule } from "../../shared/rules";
 
 export function sqliteRules(db: DatabaseSync): Rules {
@@ -10,16 +10,13 @@ export function sqliteRules(db: DatabaseSync): Rules {
     );
     CREATE TABLE IF NOT EXISTS rule_targets (
       rule TEXT REFERENCES rules(id) ON DELETE CASCADE,
-      inbox TEXT REFERENCES inboxes(id) ON DELETE CASCADE,
+      inbox TEXT REFERENCES inboxes(id) ON DELETE RESTRICT,
       validity TEXT, next INTEGER, PRIMARY KEY(rule,inbox)
     );
     CREATE INDEX IF NOT EXISTS targets_inbox ON rule_targets(inbox);
     CREATE TRIGGER IF NOT EXISTS reset_inbox_cursor AFTER UPDATE OF host,port,security,username ON inboxes
     WHEN OLD.host != NEW.host OR OLD.port != NEW.port OR OLD.username != NEW.username OR OLD.security != NEW.security
     BEGIN UPDATE rule_targets SET validity=NULL,next=NULL WHERE inbox=NEW.id; END;
-    CREATE TRIGGER IF NOT EXISTS remove_empty_rules AFTER DELETE ON inboxes
-    BEGIN DELETE FROM rules WHERE owner=OLD.owner AND NOT EXISTS
-      (SELECT 1 FROM rule_targets WHERE rule=rules.id); END;
   `);
   function transaction<T>(work: () => T) {
     db.exec("BEGIN IMMEDIATE");
@@ -31,6 +28,11 @@ export function sqliteRules(db: DatabaseSync): Rules {
       db.exec("ROLLBACK");
       throw error;
     }
+  }
+  function eligible({ inbox, owner }: Target, validity: string, uid: number) {
+    return db.prepare(`SELECT definition FROM rules r JOIN rule_targets t ON t.rule=r.id
+      WHERE active=1 AND owner=? AND inbox=? AND validity=? AND next<=? ORDER BY r.rowid`)
+      .all(owner, inbox, validity, uid).map(row => JSON.parse(String(row.definition)) as Rule);
   }
   return {
     list(owner) {
@@ -71,14 +73,15 @@ export function sqliteRules(db: DatabaseSync): Rules {
           WHERE inbox=? AND active=1 AND owner=?`).get(inbox, owner)?.first ?? next);
       });
     },
-    claim({ inbox, owner }, validity, uid) {
+    eligible,
+    claim(target, validity, uid, expected) {
       return transaction(() => {
-        const rows = db.prepare(`SELECT definition FROM rules r JOIN rule_targets t ON t.rule=r.id
-          WHERE active=1 AND owner=? AND inbox=? AND validity=? AND next<=? ORDER BY r.rowid`)
-          .all(owner, inbox, validity, uid);
+        // The graph or cursor may have changed during an asynchronous model call.
+        if (JSON.stringify(eligible(target, validity, uid)) !== JSON.stringify(expected)) return false;
+        const { inbox, owner } = target;
         db.prepare(`UPDATE rule_targets SET next=? WHERE inbox=? AND validity=? AND next<=?
           AND rule IN (SELECT id FROM rules WHERE active=1 AND owner=?)`).run(uid+1, inbox, validity, uid, owner);
-        return rows.map(row => JSON.parse(String(row.definition)) as Rule);
+        return true;
       });
     },
   };

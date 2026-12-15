@@ -24,5 +24,6 @@ async function save() {
       </label>
       <p class="text-sm opacity-70">Changing your password signs you out on all devices.</p>
     </AccountForm>
+    <AiSettingsForm v-if="account.ai" class="mt-6" :settings="account.ai" />
   </main>
 </template>

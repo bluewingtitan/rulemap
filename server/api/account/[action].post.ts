@@ -12,6 +12,8 @@ export default defineEventHandler(async event => {
   const token = sessionId(event);
   try {
     switch (getRouterParam(event, "action")) {
+      case "ai":
+        return accounts.updateAi(token, input);
       case "setup":
         return await accounts.create(token, input, true);
       case "users":

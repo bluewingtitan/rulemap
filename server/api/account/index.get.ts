@@ -3,5 +3,6 @@ export default defineEventHandler(event => {
   const accounts = event.context.accounts;
   const token = sessionId(event);
   const state = accounts.state(token);
-  return { ...state, users: state.user?.role === "admin" ? accounts.list(token) : [] };
+  const ai = state.user?.role === "admin" ? accounts.aiSettings(token) : undefined;
+  return { ...state, ai, users: state.user?.role === "admin" ? accounts.list(token) : [] };
 });

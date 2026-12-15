@@ -1,9 +1,11 @@
+import type { AiSettings } from "#shared/ai";
 import type { User } from "#shared/account";
 
 interface AccountState {
   setup: boolean;
   user: User | null;
   users: User[];
+  ai?: AiSettings;
 }
 
 export function useAccount() {

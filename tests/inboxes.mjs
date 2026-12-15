@@ -31,6 +31,35 @@ export async function checkInboxes(url, reader, owner) {
   const html = await (await fetch(url + "/inboxes", { headers: { cookie: reader } })).text();
   assert.match(html, /Office/);
   assert.doesNotMatch(html, /private-value/);
+  async function rules(cookie, method, suffix, body, status = 200) {
+    const response = await fetch(url + "/api/rules" + suffix, {
+      method, headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data));
+    return data;
+  }
+  const draft = {
+    name: "Star new mail", active: false, inboxIds: [first.id],
+    nodes: [
+      { id: "in", data: { kind: "entry" }, position: { x: 0, y: 0 } },
+      { id: "out", data: { kind: "action", action: "star" }, position: { x: 0, y: 180 } },
+    ],
+    links: [{ source: "in", output: "next", target: "out" }],
+  };
+  await rules("", "GET", "", undefined, 401);
+  await rules(owner, "POST", "", draft, 404);
+  await rules(reader, "POST", "", { ...draft, links: [] }, 400);
+  const created = await rules(reader, "POST", "", draft);
+  const rulePath = "/" + created.id;
+  assert.deepEqual(await rules(owner, "GET", ""), []);
+  await rules(owner, "PUT", rulePath, draft, 404);
+  await rules(owner, "DELETE", rulePath, undefined, 404);
+  await rules(reader, "PUT", rulePath, { ...draft, name: "Updated" });
+  assert.equal((await rules(reader, "GET", ""))[0].name, "Updated");
+  await request(reader, "DELETE", path, undefined, 409);
+  await rules(reader, "DELETE", rulePath);
   await request(reader, "DELETE", path);
   assert.equal((await request(reader, "GET", "")).length, 1);
 }

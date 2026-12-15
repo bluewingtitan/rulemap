@@ -1,3 +1,6 @@
+import { sqliteAi } from "./ai";
+import { getKey } from "./secrets";
+import { sqliteRules } from "./rules";
 import { sqliteInboxes } from "./inboxes";
 import { sqliteAccounts } from "./accounts";
 import { mkdirSync } from "node:fs";
@@ -8,6 +11,8 @@ import type { StorageHealth } from "../application/ports/storage";
 export function openSqlite(path: string, inboxKey = "") {
   mkdirSync(dirname(path), { recursive: true });
   const database = new DatabaseSync(path);
+  const key = getKey(path, inboxKey);
+  const ai = sqliteAi(database, key);
 
   const health: StorageHealth = {
     async check() {
@@ -16,8 +21,10 @@ export function openSqlite(path: string, inboxKey = "") {
   };
 
   return {
-    accounts: sqliteAccounts(database),
-    inboxes: sqliteInboxes(database, path, inboxKey),
+    ai,
+    accounts: sqliteAccounts(database, ai),
+    inboxes: sqliteInboxes(database, key),
+    rules: sqliteRules(database),
     health,
     close: () => database.close(),
   };

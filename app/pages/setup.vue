@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { aiDefaults } from "#shared/ai";
 useHead({ title: "Create your administrator" });
-const form = reactive({ username: "", password: "" });
+const form = reactive({ username: "", password: "", ai: { ...aiDefaults, apiKey: "" } });
 
 async function save() {
   await $fetch("/api/account/setup", { method: "POST", body: form });
@@ -20,6 +21,7 @@ async function save() {
         <input v-model="form.password" type="password" class="input w-full" required minlength="12" maxlength="256" autocomplete="new-password">
         <span class="text-xs opacity-70">At least 12 characters.</span>
       </label>
+      <AiFields v-model="form.ai" class="border-t border-base-300 pt-3" />
     </AccountForm>
   </main>
 </template>

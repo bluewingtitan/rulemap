@@ -22,9 +22,9 @@ async function save() {
         <table class="table">
           <thead><tr><th>Username</th><th>Role</th></tr></thead>
           <tbody>
-            <tr v-for="account in account.users" :key="account.id">
-              <td class="break-all">{{ account.username }} <span v-if="account.id === account.user?.id" class="opacity-60">(you)</span></td>
-              <td><span class="badge badge-sm" :class="account.role === 'admin' ? 'badge-primary badge-soft' : 'badge-neutral'">{{ account.role }}</span></td>
+            <tr v-for="member in account.users" :key="member.id">
+              <td class="break-all">{{ member.username }} <span v-if="member.id === account.user?.id" class="opacity-60">(you)</span></td>
+              <td><span class="badge badge-sm" :class="member.role === 'admin' ? 'badge-primary badge-soft' : 'badge-neutral'">{{ member.role }}</span></td>
             </tr>
           </tbody>
         </table>

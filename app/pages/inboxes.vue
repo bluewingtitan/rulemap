@@ -81,7 +81,7 @@ async function run(id: string, remove = false) {
             <button class="btn btn-sm btn-ghost text-error" :disabled="!!busy" @click="deleting = item.id">Delete</button>
           </div>
         </div>
-        <p v-if="result?.id === item.id" role="status" class="mt-3 text-sm" :class="result.ok ? 'text-success' : 'text-error'">{{ result.message }}</p>
+        <p v-if="result && result.id === item.id" role="status" class="mt-3 text-sm" :class="result.ok ? 'text-success' : 'text-error'">{{ result.message }}</p>
       </li>
     </ul>
   </main>

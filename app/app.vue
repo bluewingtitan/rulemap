@@ -30,6 +30,7 @@ async function logout() {
         </div>
         <template v-if="account?.user">
           <NuxtLink to="/inboxes" class="btn btn-ghost btn-sm" active-class="btn-active">Inboxes</NuxtLink>
+          <NuxtLink to="/rules" class="btn btn-ghost btn-sm" active-class="btn-active">Rules</NuxtLink>
           <NuxtLink v-if="account.user.role === 'admin'" to="/users" class="btn btn-ghost btn-sm" active-class="btn-active">Users</NuxtLink>
           <NuxtLink to="/settings" class="btn btn-ghost btn-sm" active-class="btn-active">Settings</NuxtLink>
           <button class="btn btn-outline btn-sm" :disabled="busy" @click="logout">Sign out</button>

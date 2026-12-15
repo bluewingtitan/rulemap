@@ -1,4 +1,4 @@
-import type { Accounts, Passwords } from "./ports/accounts";
+import type { Accounts, Passwords, AiConfiguration } from "./ports/accounts";
 
 export class AccountError extends Error {
   constructor(public status: number, message: string) {
@@ -14,7 +14,20 @@ function password(value: unknown, min = 12): string {
 
 type Input = Record<string, unknown>;
 
-export function accountService(repo: Accounts, passwords: Passwords) {
+function aiInput(value: unknown, required = false) {
+  if (!value || typeof value !== "object") throw new AccountError(400, "AI configuration is required.");
+  const { baseUrl, model, apiKey = "" } = value as Input;
+  const url = typeof baseUrl === "string" && baseUrl.length <= 2048 ? URL.parse(baseUrl.trim()) : null;
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+    throw new AccountError(400, "Enter an HTTPS base URL without credentials, query or fragment.");
+  if (typeof model !== "string" || !/^\S{1,255}$/.test(model.trim()))
+    throw new AccountError(400, "Enter a model slug without spaces.");
+  if (typeof apiKey !== "string" || apiKey.length > 4096 || /[^!-~]/.test(apiKey) || (required && !apiKey))
+    throw new AccountError(400, "Enter an API key without whitespace.");
+  return { baseUrl: url.href.replace(/\/+$/, ""), model: model.trim(), apiKey };
+}
+
+export function accountService(repo: Accounts, passwords: Passwords, ai: AiConfiguration) {
   function admin(token: string) {
     const user = repo.session(token);
     if (!user) throw new AccountError(401, "Please sign in.");
@@ -24,6 +37,15 @@ export function accountService(repo: Accounts, passwords: Passwords) {
   return {
     state(token: string) {
       return { setup: !repo.initialized(), user: repo.session(token) ?? null };
+    },
+    aiSettings(token: string) {
+      admin(token);
+      return ai.settings();
+    },
+    updateAi(token: string, input: Input) {
+      admin(token);
+      if (!ai.save(aiInput(input))) throw new AccountError(400, "Enter an API key for this base URL.");
+      return ai.settings();
     },
     list(token: string) {
       admin(token);
@@ -38,9 +60,10 @@ export function accountService(repo: Accounts, passwords: Passwords) {
       const username = input.username;
       if (typeof username !== "string" || !/^[a-zA-Z0-9._-]{3,48}$/.test(username))
         throw new AccountError(400, "Use 3–48 letters, digits, dots, underscores or hyphens.");
+      const settings = initial ? aiInput(input.ai, true) : undefined;
       const passwordHash = await passwords.hash(password(input.password));
       if (!initial) admin(token);
-      const user = repo.create({ username, role, passwordHash }, initial);
+      const user = repo.create({ username, role, passwordHash }, settings);
       if (!user) throw initial ? closed : new AccountError(409, "Username already taken.");
       return user;
     },

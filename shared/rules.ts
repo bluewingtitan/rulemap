@@ -38,6 +38,30 @@ export function outputs(step: Step): string[] {
   }
 }
 
+export function validAiName(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value)
+    && value.toLowerCase() !== "unsure" && !Object.hasOwn(Object.prototype, value);
+}
+
+function aiProblem(step: AiStep) {
+  const prompt = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 2048;
+  if (!Number.isFinite(step.minimum) || step.minimum < 0 || step.minimum > 1)
+    return "Minimum probability must be between 0 and 1.";
+  if (step.kind === "noul") {
+    if (!prompt(step.statement)) return "Enter a Noul statement.";
+    if (!validAiName(step.attribute)) return "Give the Noul attribute a valid name.";
+    return;
+  }
+  if (!prompt(step.question)) return "Enter a Choice question.";
+  if (!step.criteria || typeof step.criteria !== "object" || Array.isArray(step.criteria) ||
+      Object.keys(step.criteria).length < 2) return "Add at least two Choice criteria.";
+  if (Object.keys(step.criteria).length > 255) return "Choice supports up to 255 options.";
+  for (const [label, description] of Object.entries(step.criteria)) {
+    if (!validAiName(label)) return "Use distinct option names. Unsure is reserved.";
+    if (!prompt(description)) return "Describe every Choice option.";
+  }
+}
+
 export function ruleProblem(rule: Rule): string | undefined {
   const text = (v: unknown, max = 255) => typeof v === "string" && v.trim() && v.length <= max && !/[\0\r\n]/.test(v);
   if (!rule || !text(rule.name) || typeof rule.active !== "boolean") return "Enter a rule name.";
@@ -66,7 +90,13 @@ export function ruleProblem(rule: Rule): string | undefined {
         if (["move", "copy"].includes(step.action) && (!text(step.folder) || step.folder?.trim().toUpperCase() === "INBOX"))
           return "Choose a destination folder other than INBOX.";
         break;
-      default: return "Only entry, action and filter nodes are supported.";
+      case "choice":
+      case "noul": {
+        const problem = aiProblem(step);
+        if (problem) return problem;
+        break;
+      }
+      default: return "Unsupported rule node.";
     }
     nodes.set(node.id, step);
   }

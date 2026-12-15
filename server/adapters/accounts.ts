@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Accounts, Credentials } from "../application/ports/accounts";
+import type { Accounts, Credentials, AiConfiguration } from "../application/ports/accounts";
 import type { User } from "../../shared/account";
 
-export function sqliteAccounts(db: DatabaseSync): Accounts {
+export function sqliteAccounts(db: DatabaseSync, ai: AiConfiguration): Accounts {
   db.exec(`
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS users (
@@ -24,10 +24,25 @@ export function sqliteAccounts(db: DatabaseSync): Accounts {
     find: name => db.prepare("SELECT * FROM users WHERE username=?").get(name) as Credentials | undefined,
     list: () => db.prepare("SELECT id, username, role FROM users ORDER BY username").all() as unknown as User[],
     create(user, initial) {
-      return db.prepare(`INSERT INTO users(username,role,passwordHash)
-        SELECT ?,?,? WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM users)
-        ON CONFLICT(username) DO NOTHING RETURNING id, username, role`)
-        .get(user.username, user.role, user.passwordHash, Number(initial)) as User | undefined;
+      const insert = db.prepare(`INSERT INTO users(username,role,passwordHash)
+        VALUES (?,?,?) ON CONFLICT(username) DO NOTHING RETURNING id, username, role`);
+      const create = () => insert.get(user.username, user.role, user.passwordHash) as User | undefined;
+      if (!initial) return create();
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (db.prepare("SELECT 1 FROM users LIMIT 1").get()) {
+          db.exec("ROLLBACK");
+          return;
+        }
+        const admin = create();
+        if (!admin || !ai.save(initial)) throw new Error("Setup failed");
+        db.exec("COMMIT");
+        return admin;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
     },
     changePassword(user, hash) {
       return !!db.prepare("UPDATE users SET passwordHash=? WHERE id=? AND passwordHash=?")

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@typesafe-ai/sdk": "^0.7.0",
     "@xyflow/vue": "^2.1.0",
     "imapflow": "^2.15.0",
     "ipaddr.js": "^2.5.0",

@@ -32,7 +32,8 @@ account list. Send JSON to the following POST routes under `/api/account/`.
 
 | Route | Fields | Access |
 | --- | --- | --- |
-| setup | username, password | Empty instance only |
+| setup | username, password, ai (baseUrl, model, apiKey) | Empty instance only |
+| ai | baseUrl, model, apiKey | Admin |
 | login | username, password | Public |
 | users | username, password, role (admin or user) | Admin |
 | password | currentPassword, password | Signed in |
@@ -69,3 +70,72 @@ Losing or replacing the key requires re-entering saved passwords.
 
 Run `npm run build && node --test tests/*.test.mjs` with Node 24 and OpenSSL
 to exercise the API, encrypted storage and a local TLS IMAP server.
+
+## Rules
+
+Choose **Rules → New rule**, name it and select one or more inboxes. Adding a
+node uses the selected node's first free output. Select a filter to add its
+second branch. Drag between handles or use the output menus to connect nodes.
+Multiple branches can share a destination. An empty output ends the current
+rule. **Stop processing** also skips later rules for that message.
+
+New rules are paused by default. Active rules run in creation order on a
+long-running Node server. Activation schedules an immediate check, then the
+server checks every minute, processing up to 100 messages per inbox per pass.
+The first successful check records the next INBOX UID for each new target.
+Messages already present at that point are skipped. Pausing and reactivating,
+changing mailbox identity or a change in UIDVALIDITY starts a fresh baseline.
+Keep SQLite persistent across restarts.
+
+Filters ignore case. Match compares the full value and contain looks for a
+substring. Headers are individual header lines. Sender and receiver compare
+names or addresses. Inbox compares the connection name or IMAP username.
+Folder starts at INBOX and tracks moves. Body uses decoded plain text with
+HTML as a fallback.
+
+Use existing destination folders. Move requires IMAP MOVE and continuing
+after a move requires a destination UID mapping. Mark for deletion sets
+the IMAP deletion flag. Rulemap does not issue EXPUNGE. Server retention
+policies can still permanently remove flagged mail.
+
+The worker records the UID before applying actions to avoid duplicate copies
+after a restart. A failed or interrupted action can therefore leave a message
+partially processed. Check server logs for processing failures. Test with a
+non-critical inbox before enabling rules on important mail.
+
+## AI provider
+
+First-run setup requires an HTTPS base URL, a model slug and a nonempty API
+key. Defaults are `https://openrouter.ai/api` and `~typesafe/jev-latest`.
+Existing administrators can configure the provider under **Settings**.
+The configuration is shared across the instance.
+
+The API returns only the URL, model and a configured flag to administrators.
+A blank key preserves the stored key when the URL is unchanged. A new URL
+requires a new key entry. The key is encrypted using the same instance key
+as IMAP credentials. Include that key in secure backups.
+
+Saving validates the fields locally. It makes no provider request and does
+not verify credentials, model availability or routing.
+
+### AI rule nodes
+
+Add a **Noul** to evaluate a statement. Set an attribute name such as
+`is_invoice` and ask "Is this an invoice?" At the default minimum of 0.8,
+a yes probability of at least 0.8 routes to true and a yes probability of
+0.2 or less routes to false. Other answers route to unsure.
+
+Add a **Choice** to classify mail. Enter a question and at least two named
+options with descriptions. Connect each output to its next node. The
+highest probability wins if it meets the minimum. Ties for first place and
+scores below the minimum route to unsure. Renaming an option keeps its link.
+
+Each reached AI node sends the question, criteria when applicable, sender,
+recipients, subject and message body to the instance provider. Place a filter
+before AI nodes to limit which messages are sent. Unreached nodes make no
+requests. Mailbox credentials, raw headers and attachments are excluded.
+
+Provider failures and invalid results stop the current inbox pass before
+any actions on that message. The worker retries from that message on the
+next pass. Persistent failures delay later mail in the same inbox. Check the
+server logs and provider configuration, or pause the affected rule.
